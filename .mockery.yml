@@ -1,0 +1,21 @@
+# Mocks are generated, never written by hand: make mocks
+all: false
+template: testify
+formatter: goimports
+dir: "{{.InterfaceDir}}/mocks"
+pkgname: mocks
+structname: "{{.InterfaceName}}"
+filename: "{{.InterfaceName | snakecase}}.go"
+packages:
+  github.com/guttosm/go-observability/health:
+    interfaces:
+      Checker: {}
+  github.com/guttosm/go-observability/logx:
+    interfaces:
+      Enricher: {}
+  net/http:
+    config:
+      dir: internal/mocks/nethttp
+      pkgname: nethttp
+    interfaces:
+      RoundTripper: {}
