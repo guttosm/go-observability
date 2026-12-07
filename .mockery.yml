@@ -1,0 +1,41 @@
+# .mockery.yml: importable mocks, generated with mockery v3.9.2 (make mocks). Never edit them by hand.
+
+all: false
+dir: '{{.InterfaceDir}}'
+filename: mocks.go                     # default; overridden per-package below
+force-file-write: true
+formatter: goimports
+include-auto-generated: false
+log-level: info
+structname: '{{.Mock}}{{.InterfaceName}}'
+pkgname: '{{.SrcPackageName}}'         # default; overridden per-package below
+recursive: true
+require-template-schema-exists: true
+template: testify
+template-schema: '{{.Template}}.schema.json'
+
+packages:
+  github.com/guttosm/go-observability/health:
+    config:
+      dir: internal/mocks/health
+      filename: checker_mock.go
+      pkgname: mocks
+    interfaces:
+      Checker: {}
+
+  github.com/guttosm/go-observability/logging:
+    config:
+      dir: internal/mocks/logging
+      filename: enricher_mock.go
+      pkgname: mocks
+    interfaces:
+      Enricher: {}
+
+  net/http:
+    config:
+      dir: internal/mocks/nethttp
+      filename: round_tripper_mock.go
+      pkgname: mocks
+      recursive: false
+    interfaces:
+      RoundTripper: {}
