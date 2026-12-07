@@ -7,9 +7,9 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/guttosm/go-observability/config"
 	"github.com/guttosm/go-observability/correlation"
-	"github.com/guttosm/go-observability/logx"
-	"github.com/guttosm/go-observability/servicemeta"
+	"github.com/guttosm/go-observability/logging"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -61,7 +61,7 @@ func TestContextAndEnricher(t *testing.T) {
 
 			var buf bytes.Buffer
 
-			logx.New(&buf, servicemeta.Info{Name: "api"}, logx.WithEnrichers(correlation.Enricher())).InfoContext(tt.ctx, "x")
+			logging.New(&buf, &config.Config{Service: config.ServiceConfig{Name: "api"}}, logging.WithEnrichers(correlation.Enricher())).InfoContext(tt.ctx, "x")
 
 			var record map[string]any
 			require.NoError(t, json.Unmarshal(buf.Bytes(), &record))

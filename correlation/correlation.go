@@ -9,7 +9,7 @@ import (
 	"context"
 
 	"github.com/google/uuid"
-	"github.com/guttosm/go-observability/logx"
+	"github.com/guttosm/go-observability/logging"
 )
 
 // Names of the id where it travels.
@@ -47,6 +47,6 @@ func Sanitize(id string) string {
 }
 
 // Enricher adds correlation_id to the log records of a context that has one.
-func Enricher() logx.Enricher {
-	return logx.ContextValue(LogKey, ID)
+func Enricher() logging.Enricher {
+	return logging.ContextValue(LogKey, ID)
 }

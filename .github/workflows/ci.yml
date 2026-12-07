@@ -1,7 +1,7 @@
 name: CI
 
-# lint -> fmt -> mocks -> build -> unit -> integration. Each job needs the previous one.
-# Unit and integration tests run in parallel, shuffled, with the race detector.
+# The pipeline of every Go library, from guttosm/go-workflows:
+#   lint -> fmt -> mocks -> build -> unit -> integration
 on:
   pull_request:
     branches: [main]
@@ -16,77 +16,6 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
-env:
-  GOLANGCI_LINT_VERSION: v2.15.0
-  MOCKERY_VERSION: v3.9.2
-
 jobs:
-  lint:
-    name: Lint
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - &checkout
-        uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-      - &setup-go
-        uses: actions/setup-go@v7
-        with:
-          go-version-file: go.mod
-      - &golangci
-        name: Install golangci-lint
-        run: curl -sSfL "https://raw.githubusercontent.com/golangci/golangci-lint/${GOLANGCI_LINT_VERSION}/install.sh" | sh -s -- -b "$(go env GOPATH)/bin" "${GOLANGCI_LINT_VERSION}"
-      - run: make lint
-
-  fmt:
-    name: Format
-    needs: lint
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - *checkout
-      - *setup-go
-      - *golangci
-      - run: make fmt-check
-
-  mocks:
-    name: Mocks up to date
-    needs: fmt
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - *checkout
-      - *setup-go
-      - run: go install "github.com/vektra/mockery/v3@${MOCKERY_VERSION}"
-      - run: make mocks-check
-
-  build:
-    name: Build
-    needs: mocks
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - *checkout
-      - *setup-go
-      - run: make build
-
-  unit:
-    name: Unit tests (race)
-    needs: build
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    steps:
-      - *checkout
-      - *setup-go
-      - run: make test-unit
-
-  integration:
-    name: Integration tests (race)
-    needs: unit
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    steps:
-      - *checkout
-      - *setup-go
-      - run: make test-integration
+  pipeline:
+    uses: guttosm/go-workflows/.github/workflows/go-lib.yml@v2

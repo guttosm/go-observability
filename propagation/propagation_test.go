@@ -6,7 +6,7 @@ import (
 	"testing"
 
 	"github.com/guttosm/go-observability/correlation"
-	"github.com/guttosm/go-observability/internal/testotel"
+	"github.com/guttosm/go-observability/internal/testutil"
 	"github.com/guttosm/go-observability/propagation"
 	"github.com/stretchr/testify/assert"
 	"go.opentelemetry.io/otel/trace"
@@ -33,7 +33,7 @@ func TestInjectExtract(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			kit := testotel.New(t)
+			kit := testutil.NewOTel(t)
 			propagator := propagation.New(kit.Propagator)
 
 			ctx := context.Background()

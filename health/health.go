@@ -1,6 +1,6 @@
 // Package health serves the liveness and readiness probes.
 //
-//	health.New(health.Check("database", pool.Ping)).Register(router)
+//	health.NewHandler(logger, health.Check("database", pool.Ping)).Register(router)
 //
 // Liveness (/healthz, and /livez as an alias) never touches a dependency: a dependency that is
 // down must not get the pod restarted. Readiness (/readyz) checks every dependency at once, so the
@@ -66,15 +66,14 @@ type Handler struct {
 	logger   *slog.Logger
 }
 
-// New returns a handler that checks checkers for readiness, within DefaultTimeout.
-func New(checkers ...Checker) *Handler {
-	return &Handler{checkers: checkers, timeout: DefaultTimeout, logger: slog.Default()}
-}
-
-// WithLogger logs failed checks to logger instead of slog.Default().
-func (h *Handler) WithLogger(logger *slog.Logger) *Handler {
-	h.logger = logger
-	return h
+// NewHandler returns the probes.
+//
+// Parameters:
+//   - logger: where the failed readiness checks are logged.
+//   - checkers: the dependencies the readiness probe checks, within DefaultTimeout. None means
+//     always ready.
+func NewHandler(logger *slog.Logger, checkers ...Checker) *Handler {
+	return &Handler{checkers: checkers, timeout: DefaultTimeout, logger: logger}
 }
 
 // WithTimeout changes how long the readiness check waits.
@@ -85,19 +84,20 @@ func (h *Handler) WithTimeout(timeout time.Duration) *Handler {
 
 // Register serves /healthz, /livez and /readyz on router.
 func (h *Handler) Register(router gin.IRoutes) {
-	router.GET(LivePath, h.Live)
-	router.GET(LiveAliasPath, h.Live)
-	router.GET(ReadyPath, h.Ready)
+	router.GET(LivePath, h.Liveness)
+	router.GET(LiveAliasPath, h.Liveness)
+	router.GET(ReadyPath, h.Readiness)
 }
 
-// Live answers 200 {"status":"ok"}.
-func (h *Handler) Live(c *gin.Context) {
+// Liveness tells that the process is up: it answers 200 {"status":"ok"} and never checks a
+// dependency.
+func (h *Handler) Liveness(c *gin.Context) {
 	c.JSON(http.StatusOK, Response{Status: StatusOK})
 }
 
-// Ready answers 200 {"status":"ready"} when every dependency answers, and 503
-// {"status":"unavailable","unavailable":[names]} otherwise.
-func (h *Handler) Ready(c *gin.Context) {
+// Readiness tells whether the service can take traffic: 200 {"status":"ready"} when every
+// dependency answers, and 503 {"status":"unavailable","unavailable":[names]} otherwise.
+func (h *Handler) Readiness(c *gin.Context) {
 	unavailable := h.Unavailable(c.Request.Context())
 	if len(unavailable) > 0 {
 		c.JSON(http.StatusServiceUnavailable, Response{Status: StatusUnavailable, Unavailable: unavailable})

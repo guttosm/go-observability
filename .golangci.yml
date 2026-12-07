@@ -1,4 +1,10 @@
+# The same linters and formatters as every Go application of guttosm (see guttosm/go-workflows).
 version: "2"
+run:
+  # Integration and e2e tests are linted too.
+  build-tags:
+    - integration
+    - e2e
 linters:
   enable:
     - staticcheck
@@ -7,11 +13,14 @@ linters:
     - revive
     - gocritic
     - gosec
+    # Tests run in parallel: every test and subtest calls t.Parallel, or says why it cannot
     - paralleltest
     - tparallel
+    # Errors are compared and unwrapped with errors.Is and errors.As, and wrapped with %w
     - errorlint
+    # A switch on an enum names every value, so a new one cannot be forgotten
     - exhaustive
-    - forcetypeassert
+    # A nolint names the linter it silences, says why, and is removed once it silences nothing
     - nolintlint
     - misspell
   settings:
@@ -20,6 +29,7 @@ linters:
       require-specific: true
   exclusions:
     rules:
+      # Tests build fixtures and URLs by hand; gosec only adds noise there
       - path: _test\.go
         linters:
           - gosec

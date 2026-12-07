@@ -1,7 +1,7 @@
 // Package propagation moves the trace context and the correlation id in and out of message
 // headers, so a flow keeps one trace across HTTP, Kafka and any other transport.
 //
-// The package functions use the global propagator otelx.Setup installs. A Propagator built with
+// The package functions use the global propagator telemetry.Setup installs. A Propagator built with
 // New uses the one it is given, for code that injects its dependencies.
 package propagation
 

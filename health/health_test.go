@@ -13,13 +13,11 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/guttosm/go-observability/health"
-	"github.com/guttosm/go-observability/health/mocks"
+	mocks "github.com/guttosm/go-observability/internal/mocks/health"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 )
-
-func init() { gin.SetMode(gin.TestMode) }
 
 // dependency describes one mocked checker of a case.
 type dependency struct {
@@ -33,7 +31,7 @@ func newCheckers(t *testing.T, deps []dependency, expectCheck bool) []health.Che
 	checkers := make([]health.Checker, 0, len(deps))
 
 	for _, dep := range deps {
-		checker := mocks.NewChecker(t)
+		checker := mocks.NewMockChecker(t)
 		if expectCheck {
 			checker.EXPECT().Check(mock.Anything).Return(dep.err).Once()
 
@@ -76,7 +74,7 @@ func TestProbes(t *testing.T) {
 			t.Parallel()
 
 			router := gin.New()
-			health.New(newCheckers(t, tt.deps, tt.expectCheck)...).WithLogger(slog.New(slog.DiscardHandler)).Register(router)
+			health.NewHandler(slog.New(slog.DiscardHandler), newCheckers(t, tt.deps, tt.expectCheck)...).Register(router)
 
 			response := httptest.NewRecorder()
 			router.ServeHTTP(response, httptest.NewRequest(http.MethodGet, tt.path, nil))
@@ -112,7 +110,7 @@ func TestReadyChecksConcurrentlyWithinTimeout(t *testing.T) {
 			var inFlight, peak atomic.Int64
 
 			for range tt.slow {
-				checker := mocks.NewChecker(t)
+				checker := mocks.NewMockChecker(t)
 				checker.EXPECT().Check(mock.Anything).RunAndReturn(func(ctx context.Context) error {
 					current := inFlight.Add(1)
 					for {
@@ -131,7 +129,7 @@ func TestReadyChecksConcurrentlyWithinTimeout(t *testing.T) {
 				checkers = append(checkers, checker)
 			}
 
-			unavailable := health.New(checkers...).WithTimeout(tt.timeout).WithLogger(slog.New(slog.DiscardHandler)).Unavailable(context.Background())
+			unavailable := health.NewHandler(slog.New(slog.DiscardHandler), checkers...).WithTimeout(tt.timeout).Unavailable(t.Context())
 
 			assert.Len(t, unavailable, tt.slow)
 			assert.Equal(t, int64(tt.slow), peak.Load(), "every check must run at the same time")
