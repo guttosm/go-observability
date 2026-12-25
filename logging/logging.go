@@ -5,6 +5,14 @@
 // Datadog uses to link a log to its trace. More fields can come from the context through
 // Enrichers, so an application adds its own identifiers (a saga id, a tenant) without this
 // package knowing about them.
+//
+// Decision and DependencyFailure write the two lines that explain a request line: what the
+// service decided (evt.name, evt.outcome, evt.reason) and which dependency failed
+// (dependency.name, dependency.operation, error.kind).
+//
+// A redaction guard is on by default: the value of an attribute whose key names a secret or
+// personal data (password, token, email, cpf, ...) is written as "[REDACTED]". See WithRedaction
+// for the rule. It catches a mistake; it does not make it safe to log such values.
 package logging
 
 import (
@@ -52,8 +60,11 @@ func (f EnricherFunc) Enrich(ctx context.Context) []slog.Attr { return f(ctx) }
 type Option func(*options)
 
 type options struct {
-	enrichers []Enricher
-	source    bool
+	enrichers   []Enricher
+	source      bool
+	redact      bool
+	extraDenied []string
+	allowedKeys []string
 }
 
 // WithEnrichers adds enrichers after the default trace enricher.
@@ -66,29 +77,72 @@ func WithSource() Option {
 	return func(o *options) { o.source = true }
 }
 
+// WithRedaction keeps the redaction guard on, which is the default, and adds extraDenied to the
+// deny words: password, passwd, secret, token, authorization, cookie, api_key, apikey, cpf,
+// email, ssn and card_number.
+//
+// The guard masks the value of an attribute with RedactedValue when its key is denied, at any
+// depth: in a group, in the attributes of a derived logger (With), in what a slog.LogValuer
+// returns, and for everything under a WithGroup with a denied name. A key is compared in lower
+// case and split into words on "_", "." and "-":
+//   - it is denied when a deny word is the whole key or one of its words: "refresh_token",
+//     "user.email" and "client_secret" are masked;
+//   - unless its last word is hmac, id, type, count, bytes, ttl, expires or length, which
+//     describe a secret without holding it: "email_hmac", "token_type" and "token_id" pass.
+//
+// It is a guard against a mistake, not a reason to log secrets: it sees keys, not what a value
+// holds. A secret in a message, under another key, or inside a value logged with slog.Any is
+// not masked.
+func WithRedaction(extraDenied ...string) Option {
+	return func(o *options) {
+		o.redact = true
+		o.extraDenied = append(o.extraDenied, extraDenied...)
+	}
+}
+
+// WithoutRedaction turns the redaction guard off.
+func WithoutRedaction() Option {
+	return func(o *options) { o.redact = false }
+}
+
+// WithAllowedKeys exempts keys from the redaction guard: an attribute whose key is one of them,
+// whatever its case, is never masked. It is for a key that holds a deny word without holding a
+// secret, such as "email_template".
+func WithAllowedKeys(keys ...string) Option {
+	return func(o *options) { o.allowedKeys = append(o.allowedKeys, keys...) }
+}
+
 // New builds a JSON logger writing to w.
 //
 // Parameters:
 //   - w: where records go. Services write to stdout, which the Datadog Agent collects.
 //   - cfg: the loaded configuration: cfg.Service is added to every record (an empty env or
 //     version is left out) and cfg.Log.Level is the lowest level written.
-//   - opts: WithEnrichers, WithSource.
+//   - opts: WithEnrichers, WithSource, WithRedaction, WithoutRedaction, WithAllowedKeys.
 //
 // Returns:
 //   - *slog.Logger: the logger.
+//
+// Behavior:
+//   - The redaction guard is on unless WithoutRedaction is given: see WithRedaction.
 func New(w io.Writer, cfg *config.Config, opts ...Option) *slog.Logger {
-	settings := options{}
+	settings := options{redact: true}
 	for _, opt := range opts {
 		opt(&settings)
 	}
 
 	info := cfg.Service
 
-	json := slog.NewJSONHandler(w, &slog.HandlerOptions{
+	var json slog.Handler = slog.NewJSONHandler(w, &slog.HandlerOptions{
 		Level:       cfg.Log.Level,
 		AddSource:   settings.source,
 		ReplaceAttr: replaceErrors,
 	})
+
+	// The guard is the last handler before the output, so it also sees what the enrichers add.
+	if settings.redact {
+		json = &redactingHandler{next: json, rules: newRedaction(settings.extraDenied, settings.allowedKeys)}
+	}
 
 	enrichers := append([]Enricher{TraceEnricher()}, settings.enrichers...)
 
