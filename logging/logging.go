@@ -137,7 +137,13 @@ func Err(err error) slog.Attr {
 // replaceErrors turns a bare error value logged under any key into its message, so a record never
 // carries an empty object for an error.
 func replaceErrors(_ []string, attr slog.Attr) slog.Attr {
-	if err, ok := attr.Value.Any().(error); ok && attr.Value.Kind() == slog.KindAny {
+	// The kind is checked first: Value.Any boxes a string or a number, an allocation for every
+	// attribute of every record.
+	if attr.Value.Kind() != slog.KindAny {
+		return attr
+	}
+
+	if err, ok := attr.Value.Any().(error); ok {
 		attr.Value = slog.StringValue(err.Error())
 	}
 
