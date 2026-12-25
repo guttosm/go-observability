@@ -44,4 +44,9 @@
 // A name is still something the client chose: a JSON key or a query parameter is logged as it
 // was sent, sanitized and cut. An endpoint whose keys are themselves data (a map from document
 // number to something) should not have the shape on.
+//
+// The path is the exception: http.url_details.path is a value of the request, logged as it was
+// sent. Where a path holds personal data, give RequestLogger a WithPathSanitizer, such as
+// MaskDigits. The server span of Tracing is not changed by it: its url.path and url.query
+// attributes carry what the client sent.
 package middleware

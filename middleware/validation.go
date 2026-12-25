@@ -123,7 +123,7 @@ func looksLikeFieldName(name string) bool {
 			return false
 		}
 
-		onlyDigits = onlyDigits && b >= '0' && b <= '9'
+		onlyDigits = onlyDigits && isDigit(b)
 	}
 
 	return !onlyDigits

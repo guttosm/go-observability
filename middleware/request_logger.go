@@ -14,7 +14,9 @@ import (
 // standard HTTP attributes. The level follows the status, see LevelFor.
 //
 // Every request:
-//   - http.method, http.route, http.status_code, http.url_details.path
+//   - http.method, http.route, http.status_code
+//   - http.url_details.path: the path as the client sent it, or what WithPathSanitizer made of
+//     it.
 //   - duration (nanoseconds)
 //   - network.client.ip
 //   - the attributes added with AddLogAttrs
@@ -49,7 +51,7 @@ import (
 //
 // Parameters:
 //   - logger: where the requests are logged. Log with a context, so records carry the trace ids.
-//   - opts: WithSkipPaths, WithRequestShape, WithRequestShapeLimits.
+//   - opts: WithSkipPaths, WithPathSanitizer, WithRequestShape, WithRequestShapeLimits.
 func RequestLogger(logger *slog.Logger, opts ...Option) gin.HandlerFunc {
 	o := newOptions(opts)
 
@@ -75,6 +77,10 @@ func RequestLogger(logger *slog.Logger, opts ...Option) gin.HandlerFunc {
 		c.Next()
 
 		status := c.Writer.Status()
+
+		if o.sanitizePath != nil {
+			path = o.sanitizePath(c, path)
+		}
 
 		httpAttrs := make([]slog.Attr, 0, 6)
 		httpAttrs = append(httpAttrs,

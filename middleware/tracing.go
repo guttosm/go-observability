@@ -13,6 +13,12 @@ import (
 // Parameters:
 //   - service: the service name of the server spans.
 //   - opts: WithSkipPaths, WithTracerProvider, WithMeterProvider, WithPropagator.
+//
+// Behavior:
+//   - The span name and the metrics carry the route ("/users/:id"), never the path.
+//   - The span carries the path as the client sent it in url.path, and the query in url.query,
+//     where otelgin redacts the values of a few signature parameters only. WithPathSanitizer
+//     does not change them: mask them where the spans are processed.
 func Tracing(service string, opts ...Option) gin.HandlerFunc {
 	o := newOptions(opts)
 

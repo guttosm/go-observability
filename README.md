@@ -106,7 +106,8 @@ broke; a body is the names of its fields.
 
 | Attribute | When | What |
 |---|---|---|
-| `http.method`, `http.route`, `http.status_code`, `http.url_details.path` | always | The request and its answer. The route is the pattern (`/users/:id`) |
+| `http.method`, `http.route`, `http.status_code` | always | The request and its answer. The route is the pattern (`/users/:id`), empty when no route matched |
+| `http.url_details.path` | always | The path as the client sent it, or what `WithPathSanitizer` made of it |
 | `duration` | always | Nanoseconds |
 | `network.client.ip` | always | The client, as gin resolves it |
 | `service`, `env`, `version`, `trace_id`, `span_id`, `dd.trace_id`, `dd.span_id`, `correlation_id` | always | Added by the logger and its enrichers |
@@ -191,6 +192,30 @@ router.Use(middleware.Observability(cfg.Service.Name, logger, middleware.WithReq
 A name is something the client chose, so it is sanitized: every character outside `[A-Za-z0-9_.-]`
 is written `?`. Do not turn the shape on for an endpoint whose keys are themselves data, such as a
 map from a document number to something.
+
+### The path
+
+The path is the one value of the request the line always carries, and the only trace of a URL that
+matched no route. A service whose paths hold personal data (a document number typed into a URL
+that answers 404) masks it:
+
+```go
+router.Use(middleware.Observability(cfg.Service.Name, logger,
+	middleware.WithPathSanitizer(middleware.MaskDigits(6)))...)
+// /customers/52998224725/orders/12 is logged as /customers/***********/orders/12
+```
+
+- `MaskDigits(minRun)` replaces every run of at least `minRun` ASCII digits by as many `*`. The
+  length is kept: it tells a document of ten digits from one of eleven, and nothing about whose it
+  is. A path with no such run is returned as it is, without allocating.
+- A formatted number is several short runs: `529.982.247-25` under `MaskDigits(3)` keeps its last
+  two digits. Use `MaskDigits(1)` where clients may send formatted numbers.
+- `WithPathSanitizer` takes any `func(c *gin.Context, path string) string`. It runs after the
+  handlers, so it may use `c.FullPath()`.
+- **It changes the log only.** The server span still carries the path as it was sent in `url.path`,
+  and the query in `url.query` (otelgin redacts the values of a few signature parameters, nothing
+  else). The span name and the metrics use the route pattern. Mask the span attributes where spans
+  are processed, such as a processor of the OpenTelemetry Collector.
 
 ### The lines that explain it
 
