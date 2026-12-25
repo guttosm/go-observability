@@ -1,7 +1,8 @@
 name: CI
 
 # lint -> fmt -> mocks -> build -> unit -> integration. Each job needs the previous one.
-# Unit and integration tests run in parallel, shuffled, with the race detector.
+# Unit and integration tests run in parallel, shuffled, with the race detector. The unit tests
+# run on two versions of Go, see the matrix of the job.
 #
 # The same jobs and make targets as guttosm/go-workflows go-lib.yml, written out here: this
 # repository is public, and a public repository cannot call the reusable workflows of a private
@@ -76,13 +77,23 @@ jobs:
       - run: make build
 
   unit:
-    name: Unit tests (race)
+    name: Unit tests (race, ${{ matrix.go }})
     needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        # go.mod is the version the library declares. 1.27.x is what the services using it build
+        # with: from Go 1.27 on, encoding/json reports a value of the wrong type with the path
+        # the client sent, which middleware.ValidationFields must never log.
+        go: [go.mod, "1.27.x"]
     steps:
       - *checkout
-      - *setup-go
+      - uses: actions/setup-go@v7
+        with:
+          go-version: ${{ matrix.go != 'go.mod' && matrix.go || '' }}
+          go-version-file: ${{ matrix.go == 'go.mod' && 'go.mod' || '' }}
       - run: make test-unit
 
   integration:
