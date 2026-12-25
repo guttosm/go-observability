@@ -19,6 +19,8 @@ type options struct {
 	tracerProvider trace.TracerProvider
 	meterProvider  metric.MeterProvider
 	propagator     propagation.TextMapPropagator
+	shape          bool
+	shapeLimits    RequestShapeLimits
 }
 
 // newOptions applies opts to the defaults.
@@ -58,4 +60,22 @@ func WithMeterProvider(provider metric.MeterProvider) Option {
 // WithPropagator reads the incoming trace context with propagator instead of the global one.
 func WithPropagator(propagator propagation.TextMapPropagator) Option {
 	return func(o *options) { o.propagator = propagator }
+}
+
+// WithRequestShape makes RequestLogger describe what each request carried, by name only: the
+// media type and the size of the body, the names of its top-level fields, the names of the query
+// parameters, and the size of the response. No value of the body or of the query is read into
+// the log. It is off by default; the caps are the Default* constants, see
+// WithRequestShapeLimits to change them.
+func WithRequestShape() Option {
+	return func(o *options) { o.shape = true }
+}
+
+// WithRequestShapeLimits is WithRequestShape with other caps. A field of limits that is zero or
+// negative keeps its default.
+func WithRequestShapeLimits(limits RequestShapeLimits) Option {
+	return func(o *options) {
+		o.shape = true
+		o.shapeLimits = limits
+	}
 }
