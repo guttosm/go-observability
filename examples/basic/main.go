@@ -8,6 +8,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"os"
@@ -24,6 +25,9 @@ import (
 
 // serviceName names the service when neither DD_SERVICE nor OTEL_SERVICE_NAME is set.
 const serviceName = "basic"
+
+// errNotTranslated is the cause of the 503 of POST /greetings.
+var errNotTranslated = errors.New("greeting: language not translated")
 
 // telemetryFlushTimeout bounds the last export of traces and metrics, after the server stopped.
 const telemetryFlushTimeout = 5 * time.Second

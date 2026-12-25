@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
+	"github.com/guttosm/go-observability/logging"
 )
 
 // Paths served by Register.
@@ -108,6 +109,10 @@ func (h *Handler) Readiness(c *gin.Context) {
 }
 
 // Unavailable checks every dependency at once and returns the names of those that failed.
+//
+// Each failure is logged as a warning, "Readiness check failed", with the attributes
+// logging.DependencyFailure and logging.Err write: dependency.name, error.message and
+// error.kind. One query finds both the failed probes and the failed calls of a dependency.
 func (h *Handler) Unavailable(ctx context.Context) []string {
 	ctx, cancel := context.WithTimeout(ctx, h.timeout)
 	defer cancel()
@@ -126,7 +131,10 @@ func (h *Handler) Unavailable(ctx context.Context) []string {
 	for i, err := range errs {
 		if err != nil {
 			name := h.checkers[i].Name()
-			h.logger.WarnContext(ctx, "Readiness check failed", "dependency", name, "error", err.Error())
+			h.logger.LogAttrs(ctx, slog.LevelWarn, "Readiness check failed",
+				slog.Group(logging.DependencyKey, slog.String(logging.DependencyNameKey, name)),
+				logging.Err(err),
+			)
 			unavailable = append(unavailable, name)
 		}
 	}
