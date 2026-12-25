@@ -193,9 +193,15 @@ func fieldPath(fieldError validator.FieldError) string {
 	}
 }
 
-// UseJSONFieldNames makes gin's validator report the names of the json tags, so that the Field
-// of a FieldError is what the client sent ("first_name") and not the name of the Go field
-// ("FirstName"). A field without a json name keeps the name of the struct field.
+// UseJSONFieldNames makes gin's validator report the names the client sent, so that the Field of
+// a FieldError is "first_name" and not the name of the Go field ("FirstName"). The name of a
+// field is the first of:
+//   - its json tag, for a struct bound from a JSON body;
+//   - its form tag, for a struct bound from a form or from the query;
+//   - the name of the Go field.
+//
+// A tag that is empty or "-" is skipped. A field with both tags is named by its json tag,
+// whatever it was bound from.
 //
 // Call it once at start, before the server accepts requests: it changes the validator shared by
 // the whole process, and structs validated before the call keep the Go names. It does nothing
@@ -206,12 +212,18 @@ func UseJSONFieldNames() {
 		return
 	}
 
-	engine.RegisterTagNameFunc(func(field reflect.StructField) string {
-		name, _, _ := strings.Cut(field.Tag.Get("json"), ",")
-		if name == "-" {
-			return ""
-		}
+	engine.RegisterTagNameFunc(clientFieldName)
+}
 
-		return name
-	})
+// clientFieldName returns the name the client gives field: its json tag, else its form tag. It
+// returns "" when it has neither, and the validator then keeps the name of the Go field.
+func clientFieldName(field reflect.StructField) string {
+	for _, tag := range [...]string{"json", "form"} {
+		name, _, _ := strings.Cut(field.Tag.Get(tag), ",")
+		if name != "" && name != "-" {
+			return name
+		}
+	}
+
+	return ""
 }

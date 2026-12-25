@@ -259,6 +259,104 @@ func TestValidationFieldsAreBounded(t *testing.T) {
 	}
 }
 
+// search is what a listing endpoint binds from its query or from a form: the names the client
+// sends are in the form tags.
+type search struct {
+	Query    string `form:"q" binding:"required,max=5"`
+	PageSize int    `form:"page_size" binding:"omitempty,lte=100"`
+	Sort     string `form:"sort,default=name" binding:"oneof=name date"`
+	Both     string `json:"both_json" form:"both_form" binding:"omitempty,max=2"`
+	NoJSON   string `json:"-" form:"no_json" binding:"omitempty,max=2"`
+	Unnamed  string `json:",omitempty" form:"unnamed" binding:"omitempty,max=2"`
+	Neither  string `binding:"omitempty,max=2"`
+	Unbound  string `form:"-" binding:"required"`
+}
+
+func TestValidationFieldsOfFormsAndQueries(t *testing.T) {
+	t.Parallel()
+
+	const valid = "q=ok&page_size=10&"
+
+	unbound := middleware.FieldError{Field: "Unbound", Rule: "required"}
+
+	tests := []struct {
+		name   string
+		values string // sent in the query, and in a form body
+		want   []middleware.FieldError
+	}{
+		{
+			name:   "fields are named by their form tag",
+			values: "q=" + marker + "&page_size=500",
+			want:   []middleware.FieldError{{Field: "q", Rule: "max=5"}, {Field: "page_size", Rule: "lte=100"}, unbound},
+		},
+		{
+			name:   "a missing field is named by its form tag",
+			values: "page_size=10",
+			want:   []middleware.FieldError{{Field: "q", Rule: "required"}, unbound},
+		},
+		{
+			name:   "the options of a form tag are not part of the name",
+			values: valid + "sort=" + marker,
+			want:   []middleware.FieldError{{Field: "sort", Rule: "oneof=name date"}, unbound},
+		},
+		{
+			name:   "the json tag comes first when a field has both",
+			values: valid + "both_form=" + marker,
+			want:   []middleware.FieldError{{Field: "both_json", Rule: "max=2"}, unbound},
+		},
+		{
+			name:   "a json tag of - or without a name falls back to the form tag",
+			values: valid + "no_json=" + marker + "&unnamed=" + marker,
+			want:   []middleware.FieldError{{Field: "no_json", Rule: "max=2"}, {Field: "unnamed", Rule: "max=2"}, unbound},
+		},
+		{
+			name:   "a field with neither tag, or a form tag of -, keeps the name of the struct field",
+			values: valid + "Neither=" + marker,
+			want:   []middleware.FieldError{{Field: "Neither", Rule: "max=2"}, unbound},
+		},
+		{
+			// gin answers a strconv error that names no field and quotes the value.
+			name:   "a value of the wrong type has no fields",
+			values: "q=ok&page_size=" + marker,
+		},
+	}
+
+	sources := []struct {
+		name string
+		bind func(values string, target any) error
+	}{
+		{name: "query", bind: func(values string, target any) error {
+			c, _ := gin.CreateTestContext(httptest.NewRecorder())
+			c.Request = httptest.NewRequest(http.MethodGet, "/?"+values, nil)
+
+			return c.ShouldBindQuery(target)
+		}},
+		{name: "form", bind: func(values string, target any) error {
+			c, _ := gin.CreateTestContext(httptest.NewRecorder())
+			c.Request = httptest.NewRequest(http.MethodPost, "/", strings.NewReader(values))
+			c.Request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+
+			return c.ShouldBind(target)
+		}},
+	}
+
+	for _, tt := range tests {
+		for _, source := range sources {
+			t.Run(tt.name+"/"+source.name, func(t *testing.T) {
+				t.Parallel()
+
+				err := source.bind(tt.values, &search{})
+				require.Error(t, err)
+
+				got := middleware.ValidationFields(err)
+
+				assert.Equal(t, tt.want, got)
+				assert.NotContains(t, fmt.Sprint(got), marker)
+			})
+		}
+	}
+}
+
 // TestValidationFieldsWithoutJSONNames covers a validator that reports the names of the Go
 // fields: one that never had UseJSONFieldNames.
 func TestValidationFieldsWithoutJSONNames(t *testing.T) {

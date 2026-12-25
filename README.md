@@ -130,7 +130,7 @@ The level follows the status: error for 5xx, warn for 4xx, info otherwise.
 ### The outcome contract
 
 ```go
-middleware.UseJSONFieldNames() // once, at start: fields are named as the client sends them
+middleware.UseJSONFieldNames() // once, at start: fields are named as the client sends them (json tag, else form tag)
 
 var body signupRequest
 if err := c.ShouldBindJSON(&body); err != nil {
