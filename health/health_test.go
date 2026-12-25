@@ -1,6 +1,8 @@
 package health_test
 
 import (
+	"bufio"
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -12,8 +14,10 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
+	"github.com/guttosm/go-observability/config"
 	"github.com/guttosm/go-observability/health"
 	mocks "github.com/guttosm/go-observability/internal/mocks/health"
+	"github.com/guttosm/go-observability/logging"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
@@ -133,6 +137,67 @@ func TestReadyChecksConcurrentlyWithinTimeout(t *testing.T) {
 
 			assert.Len(t, unavailable, tt.slow)
 			assert.Equal(t, int64(tt.slow), peak.Load(), "every check must run at the same time")
+		})
+	}
+}
+
+// TestUnavailableLogsEachFailure reads the records of failed checks as the log backend does:
+// dependency and error are objects, as in every other record of the library. The same path with
+// two types, a string here and an object there, cannot be indexed.
+func TestUnavailableLogsEachFailure(t *testing.T) {
+	t.Parallel()
+
+	type record struct {
+		Level      string         `json:"level"`
+		Message    string         `json:"msg"`
+		Dependency map[string]any `json:"dependency"`
+		Error      map[string]any `json:"error"`
+	}
+
+	failed := func(name, message, kind string) record {
+		return record{
+			Level: "WARN", Message: "Readiness check failed",
+			Dependency: map[string]any{"name": name},
+			Error:      map[string]any{"message": message, "kind": kind},
+		}
+	}
+
+	tests := []struct {
+		name string
+		deps []dependency
+		want []record
+	}{
+		{name: "nothing is logged when every dependency answers", deps: []dependency{{name: "db"}, {name: "broker"}}},
+		{
+			name: "one record per failed dependency, in the order they were given",
+			deps: []dependency{{name: "db", err: errors.New("down")}, {name: "broker"}, {name: "cache", err: context.DeadlineExceeded}},
+			want: []record{
+				failed("db", "down", "*errors.errorString"),
+				failed("cache", "context deadline exceeded", "context.deadlineExceededError"),
+			},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			var logs bytes.Buffer
+
+			logger := logging.New(&logs, &config.Config{Service: config.ServiceConfig{Name: "api"}})
+
+			health.NewHandler(logger, newCheckers(t, tt.deps, true)...).Unavailable(t.Context())
+
+			var got []record
+
+			for lines := bufio.NewScanner(&logs); lines.Scan(); {
+				var line record
+				require.NoError(t, json.Unmarshal(lines.Bytes(), &line), lines.Text())
+
+				got = append(got, line)
+			}
+
+			assert.Equal(t, tt.want, got)
 		})
 	}
 }

@@ -85,6 +85,7 @@ tested in parallel.
 **Probes**
 - Liveness never checks dependencies.
 - Readiness answers `{"status":"ready"}` or `503 {"status":"unavailable","unavailable":[…]}`.
+- A failed readiness check is logged as a warning with `dependency.name`, `error.message` and `error.kind`.
 
 ## What a request line carries
 
