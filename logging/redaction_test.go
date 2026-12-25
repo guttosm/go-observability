@@ -5,6 +5,7 @@ import (
 	"context"
 	"io"
 	"log/slog"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -255,10 +256,36 @@ func TestRedaction(t *testing.T) {
 	}
 }
 
+// allocationsPerRecord returns the mean number of allocations of one call of log.
+//
+// It is testing.AllocsPerRun without the rounding. The handler under the guard takes its buffers
+// from a sync.Pool, and with the race detector a pool drops a share of what is put back: the
+// allocations of a record are then not a whole number, and two rounded means of the same cost
+// can differ by one.
+func allocationsPerRecord(log func()) float64 {
+	const records = 2000
+
+	defer runtime.GOMAXPROCS(runtime.GOMAXPROCS(1))
+
+	log() // the first record pays for what is built once
+
+	var before, after runtime.MemStats
+
+	runtime.ReadMemStats(&before)
+
+	for range records {
+		log()
+	}
+
+	runtime.ReadMemStats(&after)
+
+	return float64(after.Mallocs-before.Mallocs) / records
+}
+
 // TestRedactionDoesNotAllocate holds the guard to its cost: a record without a denied key is
 // passed on as it is, with the allocations of the bare handler and not one more.
 //
-//nolint:paralleltest // testing.AllocsPerRun cannot run in a parallel test
+//nolint:paralleltest // the allocations of the whole process are counted
 func TestRedactionDoesNotAllocate(t *testing.T) {
 	tests := []struct {
 		name string
@@ -285,16 +312,18 @@ func TestRedactionDoesNotAllocate(t *testing.T) {
 	}
 
 	for _, tt := range tests {
-		//nolint:paralleltest // as the test: AllocsPerRun measures the whole process
+		//nolint:paralleltest // as the test: the allocations of the whole process are counted
 		t.Run(tt.name, func(t *testing.T) {
 			ctx := tracedContext(t)
 			bare := logging.New(io.Discard, api(), logging.WithoutRedaction())
 			guarded := logging.New(io.Discard, api())
 
-			want := testing.AllocsPerRun(200, func() { tt.log(ctx, bare) })
-			got := testing.AllocsPerRun(200, func() { tt.log(ctx, guarded) })
+			want := allocationsPerRecord(func() { tt.log(ctx, bare) })
+			got := allocationsPerRecord(func() { tt.log(ctx, guarded) })
 
-			assert.InDelta(t, want, got, 0, "allocations per record: %v with the guard, %v without", got, want)
+			// One allocation more per record is a difference of one: half of it is far above
+			// what the pool adds to either mean, and below any allocation of the guard.
+			assert.InDelta(t, want, got, 0.5, "allocations per record: %v with the guard, %v without", got, want)
 		})
 	}
 }
